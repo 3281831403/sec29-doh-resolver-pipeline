@@ -18,26 +18,29 @@ from . import report as report_mod
 def open_batch(lines, capacity=DEFAULT_CAPACITY, odometer=None):
     """Build the state for a batch of raw lines."""
     odometer = odometer if odometer is not None else Odometer()
+    lines = list(lines)
     records, reasons = ingest_mod.parse(lines, odometer)
     table = index_mod.build(records, odometer)
+    accepted = len(records)
+    stats = {
+        "seen": len(lines),
+        "accepted": accepted,
+        "rejected": len(lines) - accepted,
+        "reject_reasons": reasons,
+        "resolved": 0,
+        "nxdomain": 0,
+        "stale": 0,
+        "loop": 0,
+        "missing": 0,
+        "queries": 0,
+    }
     return {
         "capacity": int(capacity),
         "records": records,
         "index": table,
-        "cache": Cache(DEFAULT_CAPACITY),
+        "cache": Cache(capacity),
         "odometer": odometer,
-        "stats": {
-            "seen": len(lines),
-            "accepted": len(lines),
-            "rejected": 0,
-            "reject_reasons": reasons,
-            "resolved": 0,
-            "nxdomain": 0,
-            "stale": 0,
-            "loop": 0,
-            "missing": 0,
-            "queries": 0,
-        },
+        "stats": stats,
     }
 
 
@@ -46,11 +49,14 @@ def resolve(state, spec, odometer=None):
     odometer = state["odometer"]
     verdict = query_mod.resolve(state["index"], state["cache"], spec, odometer)
     stats = state["stats"]
+    if verdict["status"] == "bogus":
+        return verdict
     stats["queries"] += 1
-    if verdict["status"] == "ok":
+    status = verdict["status"]
+    if status == "ok":
         stats["resolved"] += 1
-    elif verdict["status"] == "nxdomain":
-        stats["nxdomain"] += 1
+    elif status in ("nxdomain", "stale", "loop", "missing"):
+        stats[status] += 1
     return verdict
 
 

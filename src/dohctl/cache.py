@@ -1,14 +1,17 @@
 """Bounded store for resolved answers.
 
-An answer is named by the query name and the type, so a verdict is reused for
-later questions about the same pair.  The store keeps the most recent verdicts
-and retires the oldest one when it is full.
+An answer is named by the query name, the type and the moment it was answered,
+so a verdict may be reused only for a later question that asks the same thing
+at the same moment.  The store keeps the most recent verdicts and retires the
+oldest one when it is full.
 
-A taken verdict is the stored one, which saves a copy on the hot path.
+Verdicts go in and come out as deep copies: a caller that edits an answer or a
+path can never reach back into the store.
 """
 
 from __future__ import annotations
 
+import copy
 from collections import OrderedDict
 
 DEFAULT_CAPACITY = 6
@@ -24,22 +27,22 @@ class Cache:
         self.misses = 0
 
     def take(self, key):
-        key = (key[0], key[1])
+        key = (key[0], key[1], key[2])
         if key in self._data:
             self.hits += 1
             self._data.move_to_end(key)
-            return self._data[key]
+            return copy.deepcopy(self._data[key])
         self.misses += 1
         return None
 
     def hold(self, key, verdict):
         if self.capacity <= 0:
             return
-        key = (key[0], key[1])
-        if len(self._data) > self.capacity:
-            self._data.popitem(last=False)
-        self._data[key] = verdict
+        key = (key[0], key[1], key[2])
+        self._data[key] = copy.deepcopy(verdict)
         self._data.move_to_end(key)
+        while len(self._data) > self.capacity:
+            self._data.popitem(last=False)
 
     def stats(self):
         return {"hits": self.hits, "misses": self.misses, "size": len(self._data)}
